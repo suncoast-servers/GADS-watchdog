@@ -2,7 +2,9 @@ import { excludedWorkspaceIds, parsePatterns, withoutWorkspaces } from "./exclud
 import { GadsClient } from "./gads";
 import type { GadsDevice, Settings } from "./types";
 
-export { mergeHubs } from "./merge-hubs";
+import { mergeHubs } from "./merge-hubs";
+
+export { mergeHubs };
 
 export type HubConfig = { url: string; username: string; password: string; origin: string };
 
@@ -50,8 +52,16 @@ export function clientFor(settings: Settings, hub: HubConfig): GadsClient {
   return client;
 }
 
-export function readHubs(settings: Settings, now: number): Promise<HubRead[]> {
-  return Promise.all(hubConfigs(settings).map((hub) => readHub(settings, hub, now)));
+export async function readHubs(settings: Settings, now: number): Promise<HubRead[]> {
+  const reads = await Promise.all(hubConfigs(settings).map((hub) => readHub(settings, hub, now)));
+  // Judge runtime only on phones that survive the merge: a stale copy on one hub is not a fault.
+  const shown = new Set(mergeHubs(reads));
+  for (const read of reads) {
+    if (!read.error && read.devices.some((d) => shown.has(d) && d.runtimeKnown === false)) {
+      read.error = "At least one provider did not return runtime. Those phones were not marked down";
+    }
+  }
+  return reads;
 }
 
 async function readHub(settings: Settings, hub: HubConfig, now: number): Promise<HubRead> {
@@ -90,9 +100,6 @@ async function readHub(settings: Settings, hub: HubConfig, now: number): Promise
     }
     let error: string | null = null;
     if (!devices.length && !excluded.length) error = "Hub is up, but returned no devices";
-    else if (devices.some((device) => device.runtimeKnown === false)) {
-      error = "At least one provider did not return runtime. Those phones were not marked down";
-    }
     return { url: hub.url, name, ok: true, error, devices, excluded };
   } catch (err) {
     return failed(err instanceof Error ? err.message : "Failed to reach GADS");
