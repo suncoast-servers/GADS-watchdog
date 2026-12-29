@@ -13,6 +13,7 @@ export type DropCause =
   | "stale_heartbeat"
   | "hub_unreachable"
   | "ios_disconnected"
+  | "stream_dead"
   | "unknown_down";
 
 export type AlertSeverity = "info" | "warning" | "critical" | "recovered";
@@ -24,7 +25,13 @@ export type Settings = {
   gadsPassword: string;
   gadsAuthEnabled: boolean;
   gadsOrigin: string;
+  /** Optional second hub. Blank username or password reuses the first hub's. */
+  gads2Url: string;
+  gads2Username: string;
+  gads2Password: string;
   workspaceId: string;
+  /** Comma separated. Phones in a workspace whose name contains one of these are ignored. */
+  excludeWorkspaces: string;
   pollSeconds: number;
   downGraceSeconds: number;
   providerSettleSeconds: number;
@@ -51,7 +58,7 @@ export type Settings = {
   collectorToken: string;
 };
 
-export type PublicSettings = Omit<Settings, "gadsPassword"> & {
+export type PublicSettings = Omit<Settings, "gadsPassword" | "gads2Password"> & {
   hasPassword: boolean;
   fromEnv: string[];
   alertChannels: string[];
@@ -73,6 +80,12 @@ export type UsbDevice = {
   manufacturer?: string;
   product?: string;
   serial?: string;
+};
+
+export type StreamReport = {
+  ok: boolean;
+  at: number;
+  host: string;
 };
 
 export type HostVitals = {

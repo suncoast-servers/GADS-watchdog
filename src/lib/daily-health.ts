@@ -1,8 +1,9 @@
 import { formatDuration } from "./format.ts";
+import { videoLine } from "./streams.ts";
 import { findCollectorForProvider } from "./provider-restart.ts";
 import { providerKey } from "./provider-quiet.ts";
 import { formatVitals } from "./vitals.ts";
-import type { ClassifiedDevice, FarmEvent, HostSnapshot, HostVitals } from "./types.ts";
+import type { ClassifiedDevice, FarmEvent, HostSnapshot, HostVitals, StreamReport } from "./types.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_DOWN_LINES = 25;
@@ -75,12 +76,21 @@ export function buildDailyHealthEvent(input: {
   hubVitals: HostVitals;
   hosts: HostSnapshot[];
   devices: ClassifiedDevice[];
+  streams?: Record<string, StreamReport>;
 }): FarmEvent {
   const online = input.devices.filter((device) => device.cause === "online").length;
   const total = input.devices.length;
   const down = unrecoveredDrops(input.devices, input.now);
+  const status = !input.hubOk
+    ? "hub unreachable"
+    : total
+      ? `${online}/${total} online`
+      : "no phones found";
   const lines = [
-    `${online} of ${total} phones are online.`,
+    !input.hubOk
+      ? "The GADS hub is unreachable, so phone status is unknown."
+      : `${online} of ${total} phones are online.`,
+    ...(input.hubOk && total ? [videoLine(input.devices, input.streams ?? {}, input.now)] : []),
     `Hub ${input.hubVitals.hostname || "watchdog-host"}: ${input.hubOk ? "reachable" : "unreachable"}${input.hubError ? ` (${input.hubError})` : ""}. ${formatVitals(input.hubVitals)}`,
   ];
 
@@ -92,7 +102,9 @@ export function buildDailyHealthEvent(input: {
     lines.push(...providerLines);
   }
 
-  if (!down.length) {
+  if (!input.hubOk) {
+    // Nothing to say about drops without an inventory.
+  } else if (!down.length) {
     lines.push("No unrecovered drops in the last 24 hours.");
   } else {
     lines.push(`Still down from the last 24 hours (${down.length}):`);
@@ -109,10 +121,10 @@ export function buildDailyHealthEvent(input: {
     id: `daily-${localDateKey(input.now)}`,
     at: input.now,
     udid: "DAILY",
-    name: `${online}/${total} online`,
+    name: status,
     severity: "info",
     cause: "unknown_down",
-    title: `Daily farm check · ${online}/${total} online`,
+    title: `Daily farm check · ${status}`,
     detail: lines.join("\n"),
     notified: false,
   };

@@ -164,6 +164,26 @@ By default Watchdog sends one digest after **04:00** on the Watchdog host clock 
 
 Turn it off with `WATCHDOG_DAILY_HEALTH=false`, or change the hour with `WATCHDOG_DAILY_HEALTH_HOUR`. Settings has **Send daily check now** for a one-off (that does not consume the 4am slot). Provider vitals come from collectors, so update `host-collector.sh` on each USB host.
 
+## Two hubs
+
+Set `GADS2_URL` (and `GADS2_USERNAME` / `GADS2_PASSWORD` if they differ) to watch a second hub in the same Watchdog. Each hub pages on its own if it goes unreachable. A phone listed on both is taken from the second.
+
+## One hub, more than one business
+
+`WATCHDOG_EXCLUDE_WORKSPACES=acme,lab` ignores every phone in a workspace whose name contains one of those words. If the workspace list cannot be read, no phones are shown rather than the wrong ones.
+
+## Video feed checks
+
+A phone can be live in GADS while its video is dead. A script on the provider host can post what it sees, once a minute:
+
+```
+POST /api/host/streams
+Authorization: Bearer <collector token>
+{ "hostname": "usb-host-01", "streams": [{ "udid": "...", "ok": true }] }
+```
+
+A live phone with `ok: false` shows **No video** and pages after 5 minutes. Reports older than 5 minutes are ignored, and the daily check says how many feeds were really checked. This checks the frames at the phone, not the WebRTC path to the viewer.
+
 ## Grace period and provider restarts
 
 `WATCHDOG_DOWN_GRACE_SECONDS` is how long a cable unplug, unauthorized phone, or charge-only cable must stay down before Telegram/ntfy fires. Floor is **15**. Setup, pairing (including Lockdown error 3), ADB offline, a stale heartbeat, and a plain "phone down" with no unplug evidence wait at least **5 minutes**. GADS usually clears those in a minute or two; a page means it is still stuck and worth a physical check. A recovery is sent only after that page. Hourly provider restarts are detected separately: if several phones on the same provider go into setup/init together, Watchdog stays quiet until they are live again plus `WATCHDOG_PROVIDER_SETTLE_SECONDS` (default 60), and for **five minutes** from the start of the bounce so one slow phone does not page. Leave `WATCHDOG_PROVIDER_RESTART=false`. GADS v6 reconnects offline ADB devices and backs off setup on its own. Restarting a provider drops every session on that host. If that flag is on, Watchdog still refuses while any phone on the provider is in use, and it pages instead of restarting when it cannot tell. Recoveries are only sent for phones that already crossed grace. If three or more phones still page at once after that, Watchdog sends **one** farm message. The service polls on its own; you do not need the dashboard open.

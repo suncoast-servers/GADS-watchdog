@@ -11,6 +11,7 @@ const SELF_HEAL_CAUSES: ReadonlySet<DropCause> = new Set([
   "adb_offline",
   "stale_heartbeat",
   "ios_disconnected",
+  "stream_dead",
   "unknown_down",
 ]);
 

@@ -62,6 +62,11 @@ export const CAUSE_COPY: Record<
     label: "Phone down",
     detail: "GADS does not see this iPhone as live. Check the device or the provider.",
   },
+  stream_dead: {
+    label: "No video",
+    detail:
+      "GADS reports the phone live, but its provider host reads no frames from the video feed, so viewers see nothing. Check that the screen broadcast is running on the phone.",
+  },
   unknown_down: {
     label: "Phone down",
     detail: "GADS does not see this phone as live. Check the device or the provider.",

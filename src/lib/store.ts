@@ -7,7 +7,9 @@ import type {
   FarmEvent,
   HostSnapshot,
   Settings,
+  StreamReport,
 } from "./types";
+import type { HubOutage } from "./hub-outage";
 import type { ProviderQuietMap } from "./provider-quiet";
 import type { ChargeAction } from "./charge-window";
 import type { ProviderRestartMap } from "./provider-restart";
@@ -46,7 +48,11 @@ export function defaultSettings(): Settings {
     gadsPassword: "",
     gadsAuthEnabled: true,
     gadsOrigin: "",
+    gads2Url: "",
+    gads2Username: "",
+    gads2Password: "",
     workspaceId: "",
+    excludeWorkspaces: "",
     pollSeconds: 8,
     downGraceSeconds: 60,
   providerSettleSeconds: 60,
@@ -196,6 +202,22 @@ export function saveHostSnapshot(snapshot: HostSnapshot) {
   const byHost = new Map(loadHostSnapshots().map((host) => [host.hostname, host]));
   byHost.set(snapshot.hostname, snapshot);
   writeJson("host-snapshot.json", [...byHost.values()]);
+}
+
+export function loadStreamReports(): Record<string, StreamReport> {
+  return readJson<Record<string, StreamReport>>("stream-reports.json", {});
+}
+
+export function saveStreamReports(reports: Record<string, StreamReport>) {
+  writeJson("stream-reports.json", reports);
+}
+
+export function loadHubOutages(): Record<string, HubOutage> {
+  return readJson<Record<string, HubOutage>>("hub-outage.json", {});
+}
+
+export function saveHubOutages(outages: Record<string, HubOutage>) {
+  writeJson("hub-outage.json", outages);
 }
 
 export function tokenFromAuthHeader(header: string | null): string | null {

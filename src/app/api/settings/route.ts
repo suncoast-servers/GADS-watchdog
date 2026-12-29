@@ -5,7 +5,7 @@ import type { PublicSettings, Settings } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 function toPublic(settings: Settings, fromEnv: (keyof Settings)[]): PublicSettings {
-  const { gadsPassword, ...rest } = settings;
+  const { gadsPassword, gads2Password: _secondHubPassword, ...rest } = settings;
   return {
     ...rest,
     hasPassword: Boolean(gadsPassword),
@@ -30,6 +30,7 @@ export async function POST(request: Request) {
       body.gadsPassword === undefined || body.gadsPassword === ""
         ? current.gadsPassword
         : body.gadsPassword,
+    gads2Password: body.gads2Password || current.gads2Password,
     collectorToken: body.collectorToken || current.collectorToken || defaults.collectorToken,
     pollSeconds: clamp(body.pollSeconds ?? current.pollSeconds, 4, 120),
     downGraceSeconds: clamp(body.downGraceSeconds ?? current.downGraceSeconds, 15, 600),

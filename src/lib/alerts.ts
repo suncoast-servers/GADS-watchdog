@@ -52,7 +52,7 @@ export function hasAnyAlertChannel(settings: Settings): boolean {
 }
 
 export function alertCopy(event: FarmEvent): { title: string; body: string } {
-  if (event.udid === "DAILY") {
+  if (event.udid === "DAILY" || event.udid === "HUB") {
     return { title: event.title, body: event.detail };
   }
   const prefix =

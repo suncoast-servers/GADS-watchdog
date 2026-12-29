@@ -4,12 +4,15 @@ import { downLongEnough } from "./alert-grace";
 import { CAUSE_COPY, classifyDevice, holdPreviousDown, isCableSuspect, severityForCause } from "./classify";
 import { buildDemoWorld } from "./demo";
 import { formatDuration } from "./format";
-import { GadsClient } from "./gads";
+import { clientFor, hubConfigs, mergeHubs, readHubs, type HubRead } from "./hubs";
 import {
   loadEvents,
   loadDailyHealthSentAt,
   loadHostSnapshot,
   loadHostSnapshots,
+  loadHubOutages,
+  loadStreamReports,
+  saveHubOutages,
   loadMemory,
   loadProviderQuiet,
   loadProviderRestart,
@@ -26,6 +29,8 @@ import {
   devicesForDailyHealth,
   excludedDailyHealthWorkspaceIds,
 } from "./daily-health";
+import { trackHubOutage } from "./hub-outage";
+import { applyStreamReport } from "./streams";
 import { collectLocalVitalsReady } from "./vitals";
 import {
   providerIsQuiet,
@@ -107,35 +112,22 @@ async function refreshFarm(
   let host = loadHostSnapshot();
   let hubOk = true;
   let hubError: string | null = null;
+  let hubStates: HubRead[] = [];
 
   if (settings.mode === "demo") {
     const world = buildDemoWorld(now);
     devices = world.devices;
     host = world.host;
   } else {
-    try {
-      const client = new GadsClient(
-        settings.gadsUrl,
-        settings.gadsUsername,
-        settings.gadsPassword,
-        settings.gadsAuthEnabled,
-        settings.gadsOrigin,
-      );
-      hubOk = await client.health();
-      const workspaceId = await client.resolveWorkspaceId(settings.workspaceId);
-      devices = await client.listDevices(workspaceId);
-      if (!devices.length && hubOk) {
-        hubError = workspaceId
-          ? "Hub is up, but no devices were returned for this workspace."
-          : "Hub is up, but no devices were returned. Check GADS workspaces and the collector hosts.";
-      } else if (devices.some((device) => device.runtimeKnown === false)) {
-        hubError =
-          "Hub inventory loaded, but at least one provider did not return runtime. Those phones were not marked down from the hub.";
-      }
-    } catch (error) {
-      hubOk = false;
-      hubError = error instanceof Error ? error.message : "Failed to reach GADS";
-    }
+    const reads = await readHubs(settings, now);
+    devices = mergeHubs(reads);
+    hubOk = reads.some((read) => read.ok);
+    hubError =
+      reads
+        .filter((read) => read.error)
+        .map((read) => (reads.length > 1 ? `${read.name}: ${read.error}` : read.error))
+        .join("; ") || null;
+    hubStates = reads;
   }
 
   const memory = loadMemory();
@@ -143,8 +135,9 @@ async function refreshFarm(
   const freshHosts = loadHostSnapshots().filter(
     (item) => now - item.receivedAt < 120_000,
   );
+  const streams = loadStreamReports();
   const classified = devices.map((device) =>
-    classifyDevice(
+    applyStreamReport(classifyDevice(
       device,
       settings.mode === "demo"
         ? host
@@ -152,7 +145,7 @@ async function refreshFarm(
       hubOk,
       memoryExtras(memory[device.udid], now),
       now,
-    ),
+    ), streams, now),
   );
 
   const settleMs = (settings.providerSettleSeconds || 60) * 1000;
@@ -237,7 +230,16 @@ async function refreshFarm(
     if (event) newEvents.push(event);
   }
 
+  const outages = loadHubOutages();
+  const hubEvents: { url: string; event: FarmEvent }[] = [];
+  for (const read of hubStates) {
+    const hub = trackHubOutage(outages[read.url] ?? null, read.ok, read.error, settings, now, read.name);
+    if (hub.outage) outages[read.url] = hub.outage;
+    else delete outages[read.url];
+    if (hub.event) hubEvents.push({ url: read.url, event: hub.event });
+  }
   const toSend = collapseBurstAlerts(newEvents, now);
+  toSend.push(...hubEvents.map((item) => item.event));
   for (const event of toSend) {
     if (event.severity === "info") {
       event.notified = false;
@@ -246,8 +248,12 @@ async function refreshFarm(
     event.notified = await dispatchAlert(settings, event);
     if (!event.notified) {
       console.error("[watchdog] alert not delivered", event.severity, event.cause);
+      // Try an undelivered outage page again on the next poll.
+      const url = hubEvents.find((item) => item.event === event)?.url;
+      if (url && outages[url]) outages[url] = { ...outages[url], alerted: false };
     }
   }
+  saveHubOutages(outages);
   const mergedEvents = [...toSend, ...events].slice(0, 400);
   const hostsForDaily = settings.mode === "demo" && host ? [host] : freshHosts;
   lastHosts = hostsForDaily;
@@ -453,14 +459,11 @@ async function maybeSendDailyHealth(
   let digestDevices = devices;
   if (settings.mode === "live" && hubOk) {
     try {
-      const client = new GadsClient(
-        settings.gadsUrl,
-        settings.gadsUsername,
-        settings.gadsPassword,
-        settings.gadsAuthEnabled,
-        settings.gadsOrigin,
-      );
-      const exclude = excludedDailyHealthWorkspaceIds(await client.listWorkspaces());
+      const workspaces = [];
+      for (const hub of hubConfigs(settings)) {
+        workspaces.push(...(await clientFor(settings, hub).listWorkspaces()));
+      }
+      const exclude = excludedDailyHealthWorkspaceIds(workspaces);
       digestDevices = devicesForDailyHealth(devices, exclude);
     } catch (error) {
       console.warn(
@@ -476,6 +479,7 @@ async function maybeSendDailyHealth(
     hubVitals: await collectLocalVitalsReady(),
     hosts,
     devices: digestDevices,
+    streams: loadStreamReports(),
   });
   event.notified = await dispatchAlert(settings, event);
   if (event.notified && !force) saveDailyHealthSentAt(now);
